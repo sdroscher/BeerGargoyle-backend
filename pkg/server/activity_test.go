@@ -332,13 +332,13 @@ func (suite *ActivityTestSuite) TestGetYearInReview_PassesTimeZone() {
 
 	suite.cellarRepo.EXPECT().GetCellarByID(ctx, uint(1)).Return(ownedCellar(), nil)
 	suite.activityRepo.EXPECT().GetYearInReview(ctx, uint(1), 2024, mock.MatchedBy(func(loc *time.Location) bool {
-		return loc.String() == "America/Vancouver"
+		return loc.String() == zoneVancouver
 	})).Return(&model.YearInReview{Year: 2024, CellarID: 1}, nil)
 
 	_, err := suite.service.GetYearInReview(ctx, connect.NewRequest(&apiv1.GetYearInReviewRequest{
 		CellarId: 1,
 		Year:     2024,
-		TimeZone: "America/Vancouver",
+		TimeZone: zoneVancouver,
 	}))
 
 	suite.Require().NoError(err)

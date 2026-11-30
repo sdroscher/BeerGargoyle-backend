@@ -77,7 +77,7 @@ func (c *CellarServer) RecordConsumption(ctx context.Context, request *connect.R
 
 	if entry.Quantity == 0 {
 		// Future advent calendar days scheduled with this entry now point at a beer that is gone.
-		c.startAdventRefill(ctx, uint64(entry.CellarID), uint64(entry.ID))
+		c.startAdventRefill(ctx, uint64(entry.CellarID), uint64(entry.ID), request.Msg.GetTimeZone())
 	}
 
 	return connect.NewResponse(&api.RecordConsumptionResponse{
@@ -275,9 +275,6 @@ func maxCreatedAt(rows []untappdcsv.Row, afterTime time.Time) time.Time {
 	return latest
 }
 
-// localZoneName is the name time.LoadLocation gives the server-local zone, which clients must not send.
-const localZoneName = "Local"
-
 // GetYearInReview returns aggregate consumption and acquisition stats for a cellar year.
 func (c *CellarServer) GetYearInReview(ctx context.Context, request *connect.Request[api.GetYearInReviewRequest]) (*connect.Response[api.GetYearInReviewResponse], error) {
 	cellarID := uint(request.Msg.GetCellarId())
@@ -287,8 +284,8 @@ func (c *CellarServer) GetYearInReview(ctx context.Context, request *connect.Req
 		return nil, err
 	}
 
-	loc, err := time.LoadLocation(request.Msg.GetTimeZone())
-	if err != nil || loc.String() == localZoneName {
+	loc, err := loadTimeZone(request.Msg.GetTimeZone())
+	if err != nil {
 		return nil, connect.NewError(connect.CodeInvalidArgument, fmt.Errorf("%w: time_zone %q must be an IANA name", ErrInvalidInput, request.Msg.GetTimeZone()))
 	}
 
