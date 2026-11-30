@@ -6,4 +6,6 @@ const (
 	testBreweryName         = "Boombox"
 	testCalendarName        = "Test"
 	testCalendarDescription = "A test advent calendar"
+	zoneVancouver           = "America/Vancouver"
+	zoneLosAngeles          = "America/Los_Angeles"
 )

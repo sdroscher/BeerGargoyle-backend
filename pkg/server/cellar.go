@@ -29,6 +29,8 @@ type CellarServer struct {
 	cellarRepository   repository.CellarRepository
 	beerRepository     beerRepository
 	activityRepository repository.ActivityRepository
+	// now is the clock that decides which date is "today".
+	now func() time.Time
 	// wg tracks background advent calendar refills so tests (and a future graceful shutdown) can wait for them.
 	wg sync.WaitGroup
 }
@@ -48,8 +50,24 @@ type beerRepository interface {
 	GetTagsByNames(ctx context.Context, names []string) (map[string]model.Tag, error)
 }
 
-func NewCellarServer(cellarRepo repository.CellarRepository, beerRepo beerRepository, activityRepo repository.ActivityRepository, logger *zap.Logger) *CellarServer {
-	return &CellarServer{cellarRepository: cellarRepo, beerRepository: beerRepo, activityRepository: activityRepo, logger: logger}
+// CellarServerOption customises a CellarServer.
+type CellarServerOption func(*CellarServer)
+
+// WithClock replaces the clock used to decide which date is "today".
+func WithClock(now func() time.Time) CellarServerOption {
+	return func(c *CellarServer) {
+		c.now = now
+	}
+}
+
+func NewCellarServer(cellarRepo repository.CellarRepository, beerRepo beerRepository, activityRepo repository.ActivityRepository, logger *zap.Logger, options ...CellarServerOption) *CellarServer {
+	server := &CellarServer{cellarRepository: cellarRepo, beerRepository: beerRepo, activityRepository: activityRepo, logger: logger, now: time.Now}
+
+	for _, option := range options {
+		option(server)
+	}
+
+	return server
 }
 
 // Wait blocks until all background work started by this server (advent calendar refills) has finished.

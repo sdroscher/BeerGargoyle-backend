@@ -326,6 +326,8 @@ message RecordConsumptionRequest {
   google.protobuf.Timestamp consumed_at = 3;
   optional string note = 4;
   optional double rating = 5;
+  // IANA zone of the user, e.g. "America/Vancouver". Decides which date is "today"; UTC when empty.
+  string time_zone = 6;
 }
 
 message RecordConsumptionResponse {

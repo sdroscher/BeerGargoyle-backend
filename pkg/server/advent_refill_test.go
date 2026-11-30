@@ -200,6 +200,79 @@ func (suite *ActivityTestSuite) TestRecordConsumption_RefillSurvivesRequestCance
 	suite.NoError(backgroundCtxErr)
 }
 
+// consumeLastBottleAt drinks the last unit of an entry at the given instant, reporting zone as the
+// user's time zone, and expects the refill lookup to treat wantToday as the current day.
+func (suite *ActivityTestSuite) consumeLastBottleAt(now time.Time, zone string, wantToday time.Time) *observer.ObservedLogs {
+	ctx := ctxWithUser(1)
+	core, logs := observer.New(zapcore.InfoLevel)
+	service := server.NewCellarServer(suite.cellarRepo, nil, suite.activityRepo, zap.New(core),
+		server.WithClock(func() time.Time { return now }))
+
+	suite.expectConsumption(ctx, 1)
+	suite.cellarRepo.EXPECT().
+		FindFutureAdventCalendarBeersForEntry(mock.Anything, uint64(refillCellarID), uint64(consumedEntryID), wantToday).
+		Return(nil, nil).Once()
+
+	_, err := service.RecordConsumption(ctx, connect.NewRequest(&apiv1.RecordConsumptionRequest{
+		CellarEntryId: consumedEntryID,
+		Quantity:      1,
+		TimeZone:      zone,
+	}))
+	service.Wait()
+
+	suite.Require().NoError(err)
+
+	return logs
+}
+
+func (suite *ActivityTestSuite) TestRecordConsumption_RefillUsesUsersLocalDate() {
+	tests := []struct {
+		name      string
+		zone      string
+		now       time.Time
+		wantToday time.Time
+	}{
+		{"pacific evening is still the previous UTC date", zoneVancouver, utcTime(2026, 12, 2, 3, 0), utcDate(2026, 12, 1)},
+		{"east of UTC is already the next date", "Pacific/Auckland", utcTime(2026, 12, 1, 20, 0), utcDate(2026, 12, 2)},
+		{"no zone means the UTC date", "", utcTime(2026, 12, 2, 3, 0), utcDate(2026, 12, 2)},
+		{"before midnight, before spring forward", zoneLosAngeles, utcTime(2027, 3, 14, 7, 59), utcDate(2027, 3, 13)},
+		{"midnight, before spring forward", zoneLosAngeles, utcTime(2027, 3, 14, 8, 0), utcDate(2027, 3, 14)},
+		{"before midnight, after spring forward", zoneLosAngeles, utcTime(2027, 3, 15, 6, 59), utcDate(2027, 3, 14)},
+		{"midnight, after spring forward", zoneLosAngeles, utcTime(2027, 3, 15, 7, 0), utcDate(2027, 3, 15)},
+		{"before midnight, after fall back", zoneLosAngeles, utcTime(2026, 11, 2, 7, 59), utcDate(2026, 11, 1)},
+		{"midnight, after fall back", zoneLosAngeles, utcTime(2026, 11, 2, 8, 0), utcDate(2026, 11, 2)},
+	}
+
+	for _, test := range tests {
+		suite.Run(test.name, func() {
+			suite.SetupTest()
+			suite.consumeLastBottleAt(test.now, test.zone, test.wantToday)
+		})
+	}
+}
+
+func (suite *ActivityTestSuite) TestRecordConsumption_UnknownZoneFallsBackToUTC() {
+	for _, zone := range []string{"Not/AZone", "Local"} {
+		suite.Run(zone, func() {
+			suite.SetupTest()
+
+			logs := suite.consumeLastBottleAt(utcTime(2026, 12, 2, 3, 0), zone, utcDate(2026, 12, 2))
+
+			warnings := logs.FilterLevelExact(zapcore.WarnLevel).All()
+			suite.Require().Len(warnings, 1)
+			suite.Equal(zone, warnings[0].ContextMap()["time_zone"])
+		})
+	}
+}
+
+func utcTime(year int, month time.Month, day int, hour int, minute int) time.Time {
+	return time.Date(year, month, day, hour, minute, 0, 0, time.UTC)
+}
+
+func utcDate(year int, month time.Month, day int) time.Time {
+	return utcTime(year, month, day, 0, 0)
+}
+
 func (suite *ActivityTestSuite) TestRecordConsumption_RefillPanicIsRecovered() {
 	ctx := ctxWithUser(1)
 	service, logs := suite.observedService()
